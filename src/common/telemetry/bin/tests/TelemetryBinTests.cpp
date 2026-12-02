@@ -293,7 +293,7 @@ TEST_F(TelemetryBinTest, ProcessesValidSingleLineJson)
 
     try
     {
-        Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds{1});
+        Telemetry::TelemetryManager telemetryManager(m_testDir + "/cache.db", false, std::chrono::seconds{1});
         EXPECT_FALSE(telemetryManager.ProcessJsonFile(jsonFile));
     }
     catch (const std::exception& e)

@@ -5,6 +5,7 @@
 #include "ParameterSets.hpp"
 
 #include <algorithm>
+#include <cerrno>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <nlohmann/json.hpp>
 #include <ScopeGuard.h>
 #include <sstream>
+#include <sys/stat.h>
 #include <thread>
 
 using namespace MAT;
@@ -21,24 +23,44 @@ using namespace MAT;
 namespace Telemetry
 {
 
-TelemetryManager::TelemetryManager(bool enableDebug, std::chrono::seconds teardownTime, OsConfigLogHandle logHandle)
+TelemetryManager::TelemetryManager(const std::string& cacheFilePath, bool enableDebug, std::chrono::seconds teardownTime, OsConfigLogHandle logHandle)
     : m_log(logHandle)
     , m_logManager(nullptr)
     , m_logger(nullptr)
 {
+    for (size_t slash = cacheFilePath.find('/', 1); slash != std::string::npos; slash = cacheFilePath.find('/', slash + 1))
+    {
+        const std::string directory = cacheFilePath.substr(0, slash);
+        if ((0 != mkdir(directory.c_str(), 0755)) && (EEXIST != errno))
+        {
+            const int error = errno;
+            OsConfigLogError(m_log, "Failed to create telemetry cache directory '%s' (errno: %d, '%s')", directory.c_str(), error, strerror(error));
+            throw std::runtime_error("Failed to create telemetry cache directory");
+        }
+    }
+
+    FILE* cacheFile = fopen(cacheFilePath.c_str(), "a");
+    if (nullptr == cacheFile)
+    {
+        const int error = errno;
+        OsConfigLogError(m_log, "Failed to open telemetry cache file '%s' (errno: %d, '%s')", cacheFilePath.c_str(), error, strerror(error));
+        throw std::runtime_error("Failed to open telemetry cache file");
+    }
+    fclose(cacheFile);
+
     m_logConfig["name"] = TELEMETRY_NAME;
     m_logConfig["version"] = TELEMETRY_VERSION;
     m_logConfig["config"]["host"] = "*";
     m_logConfig[CFG_BOOL_ENABLE_TRACE] = enableDebug;
     m_logConfig[CFG_INT_TRACE_LEVEL_MIN] = 0;
     m_logConfig[CFG_INT_MAX_TEARDOWN_TIME] = teardownTime.count();
-    m_logConfig[CFG_STR_CACHE_FILE_PATH] = TELEMETRY_CACHE_FILE_NAME;
+    m_logConfig[CFG_STR_CACHE_FILE_PATH] = cacheFilePath;
     m_logConfig[CFG_INT_CACHE_FILE_SIZE] = TELEMETRY_CACHE_FILE_SIZE;
     m_logConfig[CFG_INT_RAM_QUEUE_SIZE] = TELEMETRY_RAM_QUEUE_SIZE;
     m_logConfig[CFG_BOOL_ENABLE_DB_DROP_IF_FULL] = true;
 
     status_t status = STATUS_SUCCESS;
-    m_logManager.reset(LogManagerProvider::CreateLogManager(m_logConfig, status));
+    m_logManager = LogManagerProvider::CreateLogManager(m_logConfig, status);
     if ((STATUS_SUCCESS != status) || !m_logManager)
     {
         OsConfigLogError(m_log, "Telemetry initialization failed. status=%d", status);
@@ -49,6 +71,8 @@ TelemetryManager::TelemetryManager(bool enableDebug, std::chrono::seconds teardo
     if (!m_logger)
     {
         OsConfigLogError(m_log, "Failed to get logger instance");
+        LogManagerProvider::DestroyLogManager(TELEMETRY_NAME);
+        m_logManager = nullptr;
         throw std::runtime_error("Failed to get logger instance");
     }
 
@@ -65,6 +89,9 @@ TelemetryManager::~TelemetryManager() noexcept
     {
         OsConfigLogError(m_log, "Exception during telemetry shutdown");
     }
+    LogManagerProvider::DestroyLogManager(TELEMETRY_NAME);
+    m_logManager = nullptr;
+    m_logger = nullptr;
     OsConfigLogInfo(m_log, "Telemetry shutdown complete.");
 }
 

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <fstream>
 #include <gtest/gtest.h>
+#include <sys/stat.h>
 #include <thread>
 
 #include <Telemetry.hpp>
@@ -13,6 +14,7 @@ class TelemetryTest : public ::testing::Test
 protected:
     std::string m_testDir;
     std::string m_testJsonFile;
+    std::string m_testCacheFile;
 
     void SetUp() override
     {
@@ -21,6 +23,7 @@ protected:
         ASSERT_NE(nullptr, mkdtemp(tmpDir));
         m_testDir = std::string(tmpDir);
         m_testJsonFile = m_testDir + "/test_telemetry.json";
+        m_testCacheFile = m_testDir + "/osconfig/telemetry/cache.db";
     }
 
     void TearDown() override
@@ -50,7 +53,7 @@ protected:
 // Test processing a non-existent file
 TEST_F(TelemetryTest, ProcessNonExistentFile)
 {
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile("/non/existent/file.json"));
 }
 
@@ -58,7 +61,7 @@ TEST_F(TelemetryTest, ProcessNonExistentFile)
 TEST_F(TelemetryTest, ProcessEmptyFile)
 {
     ASSERT_TRUE(CreateTestJsonFile(""));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_TRUE(telemetryManager.ProcessJsonFile(m_testJsonFile)); // Empty file should be processed successfully
 }
 
@@ -68,7 +71,7 @@ TEST_F(TelemetryTest, ProcessValidJsonFile)
     // Create a test file with a valid event
     std::string validJson = R"({"EventName": "TestEvent", "TestParam": "value"})";
     ASSERT_TRUE(CreateTestJsonFile(validJson));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -76,7 +79,7 @@ TEST_F(TelemetryTest, ProcessValidJsonFile)
 TEST_F(TelemetryTest, ProcessInvalidJsonFile)
 {
     ASSERT_TRUE(CreateTestJsonFile("invalid json content"));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -87,7 +90,7 @@ TEST_F(TelemetryTest, ProcessMixedJsonFile)
 invalid json line
 {"EventName": "AnotherEvent", "Param": "value2"})";
     ASSERT_TRUE(CreateTestJsonFile(mixedContent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -98,7 +101,7 @@ TEST_F(TelemetryTest, ProcessMultipleValidJsonLines)
 {"EventName": "Event2", "Param2": "value2"}
 {"EventName": "Event3", "Param3": "value3"})";
     ASSERT_TRUE(CreateTestJsonFile(multipleLines));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -107,7 +110,7 @@ TEST_F(TelemetryTest, ProcessRuleCompleteEvent)
 {
     std::string realEvent = R"({"EventName":"RuleComplete","Timestamp":"2025-10-17 22:52:56+0000","ComponentName":"SecurityBaseline","ObjectName":"auditEnsureAuditdInstalled","ObjectResult":"0","Microseconds":"29","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_TRUE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -115,7 +118,7 @@ TEST_F(TelemetryTest, ProcessRuleCompleteMissingComponentNameEvent)
 {
     std::string realEvent = R"({"EventName":"RuleComplete","Timestamp":"2025-10-17 22:52:56+0000","ComponentName":"SecurityBaseline","ObjectResult":"0","Microseconds":"29","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -123,7 +126,7 @@ TEST_F(TelemetryTest, ProcessBaselineRunEvent)
 {
     std::string realEvent = R"({"EventName":"BaselineRun","Timestamp":"2025-10-17 22:52:56+0000","BaselineName":"Azure Security Baseline for Linux","Mode":"audit-only","DurationSeconds":"8.87","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_TRUE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -131,7 +134,7 @@ TEST_F(TelemetryTest, ProcessBaselineRunMissingTimestampEvent)
 {
     std::string realEvent = R"({"EventName":"BaselineRun","BaselineName":"Azure Security Baseline for Linux","Mode":"audit-only","DurationSeconds":"8.87","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -139,7 +142,7 @@ TEST_F(TelemetryTest, ProcessStatusTraceEvent)
 {
     std::string realEvent = R"({"EventName":"StatusTrace","Timestamp":"2025-10-17 22:52:56+0000","FileName":"/workspaces/azure-osconfig/src/common/asb/Asb.c","LineNumber":"1109","FunctionName":"AsbShutdown","RuleCodename":"auditEnsureSmbWithSambaIsDisabled","CallingFunctionName":"TestingStatusTrace","ResultCode":"0","ResultString":"OK","ScenarioName":"TestingScenario","Microseconds":"101807","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_TRUE(telemetryManager.ProcessJsonFile(m_testJsonFile));
 }
 
@@ -147,6 +150,49 @@ TEST_F(TelemetryTest, ProcessStatusTraceMissingScenarioNameEvent)
 {
     std::string realEvent = R"({"EventName":"StatusTrace","Timestamp":"2025-10-17 22:52:56+0000","FileName":"/workspaces/azure-osconfig/src/common/asb/Asb.c","LineNumber":"1109","FunctionName":"AsbShutdown","RuleCodename":"auditEnsureSmbWithSambaIsDisabled","CallingFunctionName":"TestingStatusTrace","ResultCode":"0","Microseconds":"101807","DistroName":"CentOS","CorrelationId":"","Version":"1.0.5.20251017-g03b36b7d"})";
     ASSERT_TRUE(CreateTestJsonFile(realEvent));
-    Telemetry::TelemetryManager telemetryManager(false, std::chrono::seconds(1));
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(1));
     EXPECT_FALSE(telemetryManager.ProcessJsonFile(m_testJsonFile));
+}
+
+TEST_F(TelemetryTest, InitializationCreatesMissingCacheDirectories)
+{
+    struct stat fileInfo = {};
+    ASSERT_NE(0, stat(m_testCacheFile.c_str(), &fileInfo));
+
+    Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(0));
+
+    ASSERT_EQ(0, stat(m_testCacheFile.c_str(), &fileInfo));
+    EXPECT_TRUE(S_ISREG(fileInfo.st_mode));
+    ASSERT_EQ(0, stat((m_testDir + "/osconfig/telemetry").c_str(), &fileInfo));
+    EXPECT_TRUE(S_ISDIR(fileInfo.st_mode));
+    EXPECT_NE(0, fileInfo.st_mode & S_IXUSR);
+}
+
+TEST_F(TelemetryTest, InitializationRejectsCacheParentThatIsAFile)
+{
+    ASSERT_TRUE(CreateTestJsonFile("keep this spool"));
+
+    EXPECT_THROW(
+        Telemetry::TelemetryManager(m_testJsonFile + "/telemetry/cache.db", false, std::chrono::seconds(0)),
+        std::runtime_error);
+
+    std::ifstream input(m_testJsonFile);
+    std::string line;
+    ASSERT_TRUE(static_cast<bool>(std::getline(input, line)));
+    EXPECT_EQ("keep this spool", line);
+}
+
+TEST_F(TelemetryTest, InitializationRejectsCachePathThatIsADirectory)
+{
+    EXPECT_THROW(
+        Telemetry::TelemetryManager(m_testDir, false, std::chrono::seconds(0)),
+        std::runtime_error);
+}
+
+TEST_F(TelemetryTest, InitializationCanReuseExistingCache)
+{
+    for (int attempt = 0; attempt < 2; ++attempt)
+    {
+        Telemetry::TelemetryManager telemetryManager(m_testCacheFile, false, std::chrono::seconds(0));
+    }
 }
