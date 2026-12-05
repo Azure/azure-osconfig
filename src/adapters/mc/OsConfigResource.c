@@ -53,74 +53,6 @@ OsConfigLogHandle GetLog(void)
     return g_log;
 }
 
-// 65535 means this constructor is to be invoked last when the SO is loaded
-void __attribute__((constructor(65535))) Initialize()
-{
-    CheckForPreviousCrash(LOG_FILE, GetLog());
-    InstallCrashHandler(LOG_FILE);
-
-    g_resourceId = NULL;
-    g_ruleId = DuplicateString(g_defaultValue);
-    g_payloadKey = DuplicateString(g_defaultValue);
-    g_componentName = DuplicateString(g_defaultValue);
-    g_initObjectName = DuplicateString(g_defaultValue);
-    g_procedureObjectName = DuplicateString(g_defaultValue);
-    g_procedureObjectValue = DuplicateString(g_defaultValue);
-    g_reportedObjectName = DuplicateString(g_defaultValue);
-    g_expectedObjectValue = DuplicateString(g_passValue);
-    g_desiredObjectName = DuplicateString(g_defaultValue);
-    g_desiredObjectValue = DuplicateString(g_failValue);
-
-    if (NULL != g_mpiHandle)
-    {
-        CallMpiClose(g_mpiHandle, GetLog());
-        g_mpiHandle = NULL;
-    }
-
-    SetConsoleLoggingEnabled(false);
-
-    BaselineInitialize(GetLog());
-
-    OsConfigLogInfo(GetLog(), "[OsConfigResource] Initialize (PID: %d)", getpid());
-    OsConfigLogInfo(GetLog(), "[OsConfigResource] Version: %s", version);
-}
-
-void __attribute__((destructor)) Destroy()
-{
-    if (NULL == g_mpiHandle)
-    {
-        OsConfigLogInfo(GetLog(), "[OsConfigResource] Destroy (PID: %d)", getpid());
-
-        BaselineShutdown(GetLog());
-    }
-    else
-    {
-        OsConfigLogInfo(GetLog(), "[OsConfigResource] Destroy (PID: %d, MPI handle: %p)", getpid(), g_mpiHandle);
-
-        CallMpiClose(g_mpiHandle, GetLog());
-        g_mpiHandle = NULL;
-
-        RestartDaemon(IsDaemonActive(g_osconfig, GetLog()) ? g_osconfig : g_mpiServer, NULL);
-    }
-
-    FREE_MEMORY(g_resourceId);
-    FREE_MEMORY(g_ruleId);
-    FREE_MEMORY(g_payloadKey);
-    FREE_MEMORY(g_componentName);
-    FREE_MEMORY(g_initObjectName);
-    FREE_MEMORY(g_procedureObjectName);
-    FREE_MEMORY(g_procedureObjectValue);
-    FREE_MEMORY(g_reportedObjectName);
-    FREE_MEMORY(g_expectedObjectValue);
-    FREE_MEMORY(g_desiredObjectName);
-    FREE_MEMORY(g_desiredObjectValue);
-    FREE_MEMORY(g_reportedObjectValue);
-
-    OsConfigLogInfo(GetLog(), "[OsConfigResource] SO library unloaded by host process %d", getpid());
-
-    CloseLog(&g_log);
-}
-
 static void LogOsConfigVersion(MI_Context* context)
 {
     const char* deviceInfoComponent = "DeviceInfo";
@@ -200,7 +132,35 @@ void MI_CALL OsConfigResource_Load(
 
     *self = NULL;
 
-    LogInfo(context, GetLog(), "[OsConfigResource] Load (PID: %d)", getpid());
+    OsConfigLogInfo(GetLog(), "[OsConfigResource] Load (PID: %d)", getpid());
+
+    CheckForPreviousCrash(LOG_FILE, GetLog());
+    InstallCrashHandler(LOG_FILE);
+
+    g_resourceId = NULL;
+    g_ruleId = DuplicateString(g_defaultValue);
+    g_payloadKey = DuplicateString(g_defaultValue);
+    g_componentName = DuplicateString(g_defaultValue);
+    g_initObjectName = DuplicateString(g_defaultValue);
+    g_procedureObjectName = DuplicateString(g_defaultValue);
+    g_procedureObjectValue = DuplicateString(g_defaultValue);
+    g_reportedObjectName = DuplicateString(g_defaultValue);
+    g_expectedObjectValue = DuplicateString(g_passValue);
+    g_desiredObjectName = DuplicateString(g_defaultValue);
+    g_desiredObjectValue = DuplicateString(g_failValue);
+
+    if (NULL != g_mpiHandle)
+    {
+        CallMpiClose(g_mpiHandle, GetLog());
+        g_mpiHandle = NULL;
+    }
+
+    SetConsoleLoggingEnabled(false);
+
+    BaselineInitialize(GetLog());
+
+    OsConfigLogInfo(GetLog(), "[OsConfigResource] Initialize (PID: %d)", getpid());
+    OsConfigLogInfo(GetLog(), "[OsConfigResource] Version: %s", version);
 
     MI_Context_PostResult(context, MI_RESULT_OK);
 }
@@ -211,7 +171,38 @@ void MI_CALL OsConfigResource_Unload(
 {
     MI_UNREFERENCED_PARAMETER(self);
 
-    LogInfo(context, GetLog(), "[OsConfigResource] Unload (PID: %d)", getpid());
+    if (NULL == g_mpiHandle)
+    {
+        OsConfigLogInfo(GetLog(), "[OsConfigResource] Unload (PID: %d)", getpid());
+
+        BaselineShutdown(GetLog());
+    }
+    else
+    {
+        OsConfigLogInfo(GetLog(), "[OsConfigResource] Unload (PID: %d, MPI handle: %p)", getpid(), g_mpiHandle);
+
+        CallMpiClose(g_mpiHandle, GetLog());
+        g_mpiHandle = NULL;
+
+        RestartDaemon(IsDaemonActive(g_osconfig, GetLog()) ? g_osconfig : g_mpiServer, NULL);
+    }
+
+    FREE_MEMORY(g_resourceId);
+    FREE_MEMORY(g_ruleId);
+    FREE_MEMORY(g_payloadKey);
+    FREE_MEMORY(g_componentName);
+    FREE_MEMORY(g_initObjectName);
+    FREE_MEMORY(g_procedureObjectName);
+    FREE_MEMORY(g_procedureObjectValue);
+    FREE_MEMORY(g_reportedObjectName);
+    FREE_MEMORY(g_expectedObjectValue);
+    FREE_MEMORY(g_desiredObjectName);
+    FREE_MEMORY(g_desiredObjectValue);
+    FREE_MEMORY(g_reportedObjectValue);
+
+    OsConfigLogInfo(GetLog(), "[OsConfigResource] SO library unloaded by host process %d", getpid());
+
+    CloseLog(&g_log);
 
     MI_Context_PostResult(context, MI_RESULT_OK);
 }
